@@ -1,0 +1,24 @@
+<resources>
+    <string name="app_name">Solar Report</string>
+    <string name="subtitle_format">%1$s · 8-Hour Shift · Auto-Saved</string>
+    <string name="nav_board">Board</string>
+    <string name="nav_entry">Entry</string>
+    <string name="nav_report">Report</string>
+    <string name="nav_downtime">Time</string>
+    <string name="nav_analytics">Charts</string>
+    <string name="nav_archive">Saved</string>
+    <string name="nav_admin">Admin</string>
+    <string name="action_load_sample">Load Sample</string>
+    <string name="action_copy_report">Copy Report</string>
+    <string name="action_share_report">Share WhatsApp</string>
+    <string name="action_save_shift">Save Shift</string>
+    <string name="action_new_shift">New Shift</string>
+    <string name="action_export_excel">Excel (.xlsx)</string>
+    <string name="action_export_pdf">PDF Report</string>
+    <string name="action_print">Print</string>
+    <string name="action_clear">Clear</string>
+    <string name="action_save_backup">Save Backup (.json)</string>
+    <string name="action_load_backup">Load Backup</string>
+    <string name="confirm_cancel">CANCEL</string>
+    <string name="confirm_ok">OK</string>
+</resources>

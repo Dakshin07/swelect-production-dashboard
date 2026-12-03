@@ -1,0 +1,630 @@
+{
+  "entities": {
+    "MasterAdminConfig": {
+      "title": "MasterAdminConfig",
+      "description": "Stores PBKDF2-hashed credentials and verified owner identity for the single Master Admin account SHPV-001.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Fixed Master Admin identifier SHPV-001."
+        },
+        "passwordHash": {
+          "type": "string",
+          "description": "Base64-encoded PBKDF2WithHmacSHA256 password hash."
+        },
+        "passwordSalt": {
+          "type": "string",
+          "description": "Base64-encoded cryptographic salt."
+        },
+        "ownerUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the verified bootstrap owner."
+        },
+        "ownerEmail": {
+          "type": "string",
+          "description": "Verified email address of the Master Admin owner."
+        },
+        "claimedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp() when claimed."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "passwordHash",
+        "passwordSalt",
+        "ownerUid",
+        "ownerEmail",
+        "claimedAt",
+        "updatedAt"
+      ]
+    },
+    "GlobalSettings": {
+      "title": "GlobalSettings",
+      "description": "Plant-wide settings and default hourly targets per station unit managed by Master Admin / Admins.",
+      "type": "object",
+      "properties": {
+        "plantName": {
+          "type": "string",
+          "description": "Display name for the manufacturing plant."
+        },
+        "defaultCellPrice": {
+          "type": "string",
+          "description": "Default INR cell price for NG cost calculation."
+        },
+        "allowSampleLoader": {
+          "type": "boolean",
+          "description": "Whether Load Sample button is enabled on station entry screens."
+        },
+        "stationTargets": {
+          "type": "object",
+          "description": "Native map from Station key to list of default unit target strings."
+        },
+        "updatedByUid": {
+          "type": "string",
+          "description": "Firebase UID of admin who updated global settings."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "plantName",
+        "defaultCellPrice",
+        "allowSampleLoader",
+        "stationTargets",
+        "updatedByUid",
+        "updatedAt"
+      ]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Marker document granting ADMIN config privileges to an approved user UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Approved admin user Firebase UID matching document ID."
+        },
+        "username": {
+          "type": "string",
+          "description": "Username of the approved admin."
+        },
+        "grantedByUid": {
+          "type": "string",
+          "description": "Master Admin UID who granted admin status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "uid",
+        "username",
+        "grantedByUid",
+        "createdAt"
+      ]
+    },
+    "MemberDirectory": {
+      "title": "MemberDirectory",
+      "description": "Non-PII directory of approved member UIDs and admin UIDs used to scope shared production queries without exposing user profiles.",
+      "type": "object",
+      "properties": {
+        "memberUids": { "type": "array" },
+        "adminUids": { "type": "array" },
+        "updatedByUid": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["memberUids", "adminUids", "updatedByUid", "updatedAt"]
+    },
+    "LoginRequest": {
+      "title": "LoginRequest",
+      "description": "Pending, approved, or rejected employee access request submitted from Request Login.",
+      "type": "object",
+      "properties": {
+        "requesterUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the requesting user matching document ID."
+        },
+        "requesterEmail": {
+          "type": "string",
+          "description": "Verified Google email of the requesting user."
+        },
+        "employeeName": {
+          "type": "string",
+          "description": "Full employee name."
+        },
+        "employeeId": {
+          "type": "string",
+          "description": "Company employee ID."
+        },
+        "department": {
+          "type": "string",
+          "description": "Employee department."
+        },
+        "designation": {
+          "type": "string",
+          "description": "Employee job designation."
+        },
+        "mobileNumber": {
+          "type": "string",
+          "description": "Employee contact mobile number."
+        },
+        "username": {
+          "type": "string",
+          "description": "Requested portal login username."
+        },
+        "passwordHash": {
+          "type": "string",
+          "description": "PBKDF2WithHmacSHA256 hash of requested password."
+        },
+        "passwordSalt": {
+          "type": "string",
+          "description": "Base64 salt for PBKDF2 password hash."
+        },
+        "requestedRole": {
+          "type": "string",
+          "enum": ["ADMIN", "EDITOR", "VIEWER"],
+          "description": "Requested access role."
+        },
+        "reasonMessage": {
+          "type": "string",
+          "description": "Reason or request message for access."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["PENDING", "APPROVED", "REJECTED"],
+          "description": "Current approval workflow status."
+        },
+        "adminNote": {
+          "type": "string",
+          "description": "Optional note recorded by Master Admin."
+        },
+        "passwordResetRequested": {
+          "type": "boolean",
+          "description": "Flag indicating user requested a password reset."
+        },
+        "requestedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "requesterUid",
+        "requesterEmail",
+        "employeeName",
+        "employeeId",
+        "department",
+        "designation",
+        "mobileNumber",
+        "username",
+        "passwordHash",
+        "passwordSalt",
+        "requestedRole",
+        "reasonMessage",
+        "status",
+        "adminNote",
+        "passwordResetRequested",
+        "requestedAt",
+        "updatedAt"
+      ]
+    },
+    "ManagedUser": {
+      "title": "ManagedUser",
+      "description": "Approved or managed employee account record created by Master Admin.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "User Firebase Auth UID matching document ID."
+        },
+        "employeeName": {
+          "type": "string",
+          "description": "Full employee name."
+        },
+        "employeeId": {
+          "type": "string",
+          "description": "Company employee ID."
+        },
+        "department": {
+          "type": "string",
+          "description": "Employee department."
+        },
+        "designation": {
+          "type": "string",
+          "description": "Employee designation."
+        },
+        "mobileNumber": {
+          "type": "string",
+          "description": "Employee mobile number."
+        },
+        "username": {
+          "type": "string",
+          "description": "Portal login username."
+        },
+        "email": {
+          "type": "string",
+          "description": "Verified Google email associated with the account."
+        },
+        "passwordHash": {
+          "type": "string",
+          "description": "PBKDF2WithHmacSHA256 password hash."
+        },
+        "passwordSalt": {
+          "type": "string",
+          "description": "Base64 salt for password verification."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["ADMIN", "EDITOR", "VIEWER"],
+          "description": "Assigned role controlled by Master Admin."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["APPROVED", "DISABLED", "REJECTED"],
+          "description": "Account approval/activation status."
+        },
+        "enabled": {
+          "type": "boolean",
+          "description": "Whether account login is currently enabled."
+        },
+        "masterAdmin": {
+          "type": "boolean",
+          "description": "Always false for managed employee accounts."
+        },
+        "passwordResetRequested": {
+          "type": "boolean",
+          "description": "Whether the user requested a password reset."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "uid",
+        "employeeName",
+        "employeeId",
+        "department",
+        "designation",
+        "mobileNumber",
+        "username",
+        "email",
+        "passwordHash",
+        "passwordSalt",
+        "role",
+        "status",
+        "enabled",
+        "masterAdmin",
+        "passwordResetRequested",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StationLiveState": {
+      "title": "StationLiveState",
+      "description": "Shared real-time 8-hour shift state for one manufacturing station.",
+      "type": "object",
+      "properties": {
+        "stationKey": {
+          "type": "string",
+          "enum": ["STRINGER", "LAMINATOR", "GLASS_LOADING_1", "GLASS_LOADING_2", "VISUAL_INSPECTION", "TESTING", "AUTO_FRAMING", "FG_CREDIT"],
+          "description": "Station enum key matching document ID."
+        },
+        "dateIso": {
+          "type": "string",
+          "description": "Shift date in ISO YYYY-MM-DD format."
+        },
+        "shift": {
+          "type": "string",
+          "enum": ["", "A", "B", "C"],
+          "description": "Shift code."
+        },
+        "moduleInputsFlat": {
+          "type": "array",
+          "description": "Flattened 5x8 hourly module counts."
+        },
+        "ngInputsFlat": {
+          "type": "array",
+          "description": "Flattened 5x8 hourly NG string counts."
+        },
+        "targets": {
+          "type": "array",
+          "description": "Up to 5 unit hourly targets."
+        },
+        "selectedPeriodIndex": {
+          "type": "integer",
+          "description": "Selected downtime period index 0..8."
+        },
+        "actualOverridesFlat": {
+          "type": "array",
+          "description": "Flattened 9x5 downtime actual overrides (empty string for null)."
+        },
+        "hourDowntimeOverrides": {
+          "type": "array",
+          "description": "8 hourly overall downtime override strings."
+        },
+        "hourReasonsFlat": {
+          "type": "array",
+          "description": "Flattened 8x5 hourly downtime reasons."
+        },
+        "shiftReasons": {
+          "type": "array",
+          "description": "Up to 5 shift-level downtime reasons."
+        },
+        "cellPrice": {
+          "type": "string",
+          "description": "Cell price in INR for Stringer NG cost."
+        },
+        "fReason": { "type": "string" },
+        "fUnload": { "type": "string" },
+        "fNextStop": { "type": "string" },
+        "fDowntime": { "type": "string" },
+        "fBuffer": { "type": "string" },
+        "fBreak": { "type": "string" },
+        "fPpNo": { "type": "string" },
+        "fFgTotal": { "type": "string" },
+        "fCuring": { "type": "string" },
+        "savedAtIso": { "type": "string" },
+        "updatedByUid": { "type": "string" },
+        "updatedByName": { "type": "string" },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written with FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "stationKey",
+        "dateIso",
+        "shift",
+        "moduleInputsFlat",
+        "ngInputsFlat",
+        "targets",
+        "selectedPeriodIndex",
+        "actualOverridesFlat",
+        "hourDowntimeOverrides",
+        "hourReasonsFlat",
+        "shiftReasons",
+        "cellPrice",
+        "fReason",
+        "fUnload",
+        "fNextStop",
+        "fDowntime",
+        "fBuffer",
+        "fBreak",
+        "fPpNo",
+        "fFgTotal",
+        "fCuring",
+        "savedAtIso",
+        "updatedByUid",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SavedShiftDoc": {
+      "title": "SavedShiftDoc",
+      "description": "Archived shift report shared across authorized plant members.",
+      "type": "object",
+      "properties": {
+        "stationKey": {
+          "type": "string",
+          "enum": ["STRINGER", "LAMINATOR", "GLASS_LOADING_1", "GLASS_LOADING_2", "VISUAL_INSPECTION", "TESTING", "AUTO_FRAMING", "FG_CREDIT"]
+        },
+        "dateDmy": { "type": "string" },
+        "dateIso": { "type": "string" },
+        "shift": { "type": "string", "enum": ["", "A", "B", "C"] },
+        "tag": { "type": "string" },
+        "savedAtIso": { "type": "string" },
+        "moduleInputsFlat": { "type": "array" },
+        "ngInputsFlat": { "type": "array" },
+        "targets": { "type": "array" },
+        "selectedPeriodIndex": { "type": "integer" },
+        "actualOverridesFlat": { "type": "array" },
+        "hourDowntimeOverrides": { "type": "array" },
+        "hourReasonsFlat": { "type": "array" },
+        "shiftReasons": { "type": "array" },
+        "cellPrice": { "type": "string" },
+        "fReason": { "type": "string" },
+        "fUnload": { "type": "string" },
+        "fNextStop": { "type": "string" },
+        "fDowntime": { "type": "string" },
+        "fBuffer": { "type": "string" },
+        "fBreak": { "type": "string" },
+        "fPpNo": { "type": "string" },
+        "fFgTotal": { "type": "string" },
+        "fCuring": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdByName": { "type": "string" },
+        "memberUids": {
+          "type": "array",
+          "description": "Bounded list (<= 50) of approved member UIDs permitted to view this archived shift."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "stationKey",
+        "dateDmy",
+        "dateIso",
+        "shift",
+        "tag",
+        "savedAtIso",
+        "moduleInputsFlat",
+        "ngInputsFlat",
+        "targets",
+        "selectedPeriodIndex",
+        "actualOverridesFlat",
+        "hourDowntimeOverrides",
+        "hourReasonsFlat",
+        "shiftReasons",
+        "cellPrice",
+        "fReason",
+        "fUnload",
+        "fNextStop",
+        "fDowntime",
+        "fBuffer",
+        "fBreak",
+        "fPpNo",
+        "fFgTotal",
+        "fCuring",
+        "createdByUid",
+        "createdByName",
+        "memberUids",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ProductionReport": {
+      "title": "ProductionReport",
+      "description": "Central single-source-of-truth production report keyed uniquely by (station, dateIso, shift) with immutable creator metadata and edit trail.",
+      "type": "object",
+      "properties": {
+        "reportId": { "type": "string" },
+        "stationKey": {
+          "type": "string",
+          "enum": ["STRINGER", "LAMINATOR", "GLASS_LOADING_1", "GLASS_LOADING_2", "VISUAL_INSPECTION", "TESTING", "AUTO_FRAMING", "FG_CREDIT"]
+        },
+        "stationDisplayName": { "type": "string" },
+        "machineSummary": { "type": "string" },
+        "dateDmy": { "type": "string" },
+        "dateIso": { "type": "string" },
+        "shift": { "type": "string", "enum": ["", "A", "B", "C"] },
+        "moduleInputsFlat": { "type": "array" },
+        "ngInputsFlat": { "type": "array" },
+        "targets": { "type": "array" },
+        "selectedPeriodIndex": { "type": "integer" },
+        "actualOverridesFlat": { "type": "array" },
+        "hourDowntimeOverrides": { "type": "array" },
+        "hourReasonsFlat": { "type": "array" },
+        "shiftReasons": { "type": "array" },
+        "cellPrice": { "type": "string" },
+        "fReason": { "type": "string" },
+        "fUnload": { "type": "string" },
+        "fNextStop": { "type": "string" },
+        "fDowntime": { "type": "string" },
+        "fBuffer": { "type": "string" },
+        "fBreak": { "type": "string" },
+        "fPpNo": { "type": "string" },
+        "fFgTotal": { "type": "string" },
+        "fCuring": { "type": "string" },
+        "totalOutput": { "type": "integer" },
+        "totalDowntimeMin": { "type": "number" },
+        "activeHoursCount": { "type": "integer" },
+        "savedAtIso": { "type": "string" },
+        "createdByUid": { "type": "string" },
+        "createdByName": { "type": "string" },
+        "createdByUsername": { "type": "string" },
+        "createdAtIso": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedByUid": { "type": "string" },
+        "updatedByName": { "type": "string" },
+        "updatedByUsername": { "type": "string" },
+        "updatedAtIso": { "type": "string" },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "editHistory": { "type": "array" },
+        "memberUids": { "type": "array" }
+      },
+      "required": [
+        "reportId", "stationKey", "stationDisplayName", "machineSummary", "dateDmy", "dateIso", "shift",
+        "moduleInputsFlat", "ngInputsFlat", "targets", "selectedPeriodIndex", "actualOverridesFlat",
+        "hourDowntimeOverrides", "hourReasonsFlat", "shiftReasons", "cellPrice", "fReason", "fUnload",
+        "fNextStop", "fDowntime", "fBuffer", "fBreak", "fPpNo", "fFgTotal", "fCuring",
+        "totalOutput", "totalDowntimeMin", "activeHoursCount", "savedAtIso",
+        "createdByUid", "createdByName", "createdByUsername", "createdAtIso", "createdAt",
+        "updatedByUid", "updatedByName", "updatedByUsername", "updatedAtIso", "updatedAt",
+        "editHistory", "memberUids"
+      ]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Immutable Admin deletion audit log entry.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string" },
+        "deletedByUid": { "type": "string" },
+        "deletedByName": { "type": "string" },
+        "deletedByUsername": { "type": "string" },
+        "deletedAtIso": { "type": "string" },
+        "deletedAt": { "type": "string", "format": "date-time" },
+        "deletedRecord": { "type": "string" },
+        "reason": { "type": "string" },
+        "recordCount": { "type": "integer" },
+        "adminUids": { "type": "array" }
+      },
+      "required": [
+        "action", "deletedByUid", "deletedByName", "deletedByUsername",
+        "deletedAtIso", "deletedAt", "deletedRecord", "reason", "recordCount", "adminUids"
+      ]
+    }
+  },
+  "firestore": {
+    "/app_config/{configId}": {
+      "schema": { "$ref": "#/entities/GlobalSettings" },
+      "description": "Master Admin credentials config (master_admin), global settings (global_settings), and UID directory (member_directory)."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminMarker" },
+      "description": "Admin role marker documents managed by Master Admin."
+    },
+    "/login_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/LoginRequest" },
+      "description": "Employee login access requests awaiting Master Admin review."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/ManagedUser" },
+      "description": "Approved and managed employee user accounts."
+    },
+    "/station_live/{stationId}": {
+      "schema": { "$ref": "#/entities/StationLiveState" },
+      "description": "Real-time shared shift data per station (8 fixed station documents including FG_CREDIT)."
+    },
+    "/production_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/ProductionReport" },
+      "description": "Persistent central production reports retained until manual Admin deletion."
+    },
+    "/saved_shifts/{shiftId}": {
+      "schema": { "$ref": "#/entities/SavedShiftDoc" },
+      "description": "Shared archive of saved production shift reports."
+    },
+    "/audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/AuditLog" },
+      "description": "Immutable audit log of manual Admin data deletions."
+    }
+  }
+}

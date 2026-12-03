@@ -1,0 +1,6 @@
+{
+  "name": "Solar Report",
+  "description": "Multi-station solar production report, downtime calculator, WhatsApp formatter, and live analytics dashboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

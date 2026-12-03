@@ -1,0 +1,640 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- GLOBAL HELPERS ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidStationId(id) {
+      return id in [
+        'STRINGER',
+        'LAMINATOR',
+        'GLASS_LOADING_1',
+        'GLASS_LOADING_2',
+        'VISUAL_INSPECTION',
+        'TESTING',
+        'AUTO_FRAMING',
+        'FG_CREDIT'
+      ];
+    }
+
+    function isBoundedStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptStr(val, maxLen) {
+      return val is string && val.size() <= maxLen;
+    }
+
+    function isStringList(val, maxLen) {
+      return val is list && val.size() <= maxLen;
+    }
+
+    function isTargetEntryValid(m, key) {
+      return !(key in m) || isStringList(m[key], 5);
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedBootstrapAdmin() {
+      return isVerifiedEmail() && request.auth.token.email == 'rohitjayam1@gmail.com';
+    }
+
+    function isMasterAdminAccount() {
+      return isVerifiedBootstrapAdmin() ||
+        (isSignedIn() &&
+         exists(/databases/$(database)/documents/app_config/master_admin) &&
+         get(/databases/$(database)/documents/app_config/master_admin).data.ownerUid == request.auth.uid);
+    }
+
+    function isAdminUser() {
+      return isMasterAdminAccount() ||
+        (isSignedIn() &&
+         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'APPROVED' &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.enabled == true);
+    }
+
+    function isApprovedMember() {
+      return isMasterAdminAccount() ||
+        (isSignedIn() &&
+         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'APPROVED' &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.enabled == true);
+    }
+
+    function isEditorOrAbove() {
+      return isMasterAdminAccount() ||
+        (isSignedIn() &&
+         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.status == 'APPROVED' &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.enabled == true &&
+         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role in ['ADMIN', 'EDITOR']);
+    }
+
+    // --- ENTITY VALIDATION HELPERS ---
+    function isValidMasterAdminConfig(data) {
+      return data.userId == 'SHPV-001' &&
+             isBoundedStr(data.passwordHash, 16, 200) &&
+             isBoundedStr(data.passwordSalt, 8, 120) &&
+             isBoundedStr(data.ownerUid, 1, 128) &&
+             data.ownerEmail == 'rohitjayam1@gmail.com' &&
+             data.claimedAt is timestamp && data.claimedAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidGlobalSettings(data) {
+      return isBoundedStr(data.plantName, 1, 80) &&
+             isBoundedStr(data.defaultCellPrice, 0, 20) &&
+             data.allowSampleLoader is bool &&
+             data.stationTargets is map &&
+             data.stationTargets.keys().hasOnly([
+               'STRINGER', 'LAMINATOR', 'GLASS_LOADING_1',
+               'GLASS_LOADING_2', 'VISUAL_INSPECTION', 'TESTING', 'AUTO_FRAMING', 'FG_CREDIT'
+             ]) &&
+             isTargetEntryValid(data.stationTargets, 'STRINGER') &&
+             isTargetEntryValid(data.stationTargets, 'LAMINATOR') &&
+             isTargetEntryValid(data.stationTargets, 'GLASS_LOADING_1') &&
+             isTargetEntryValid(data.stationTargets, 'GLASS_LOADING_2') &&
+             isTargetEntryValid(data.stationTargets, 'VISUAL_INSPECTION') &&
+             isTargetEntryValid(data.stationTargets, 'TESTING') &&
+             isTargetEntryValid(data.stationTargets, 'AUTO_FRAMING') &&
+             isTargetEntryValid(data.stationTargets, 'FG_CREDIT') &&
+             isBoundedStr(data.updatedByUid, 1, 128) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidMemberDirectory(data) {
+      return isStringList(data.memberUids, 50) &&
+             isStringList(data.adminUids, 20) &&
+             isBoundedStr(data.updatedByUid, 1, 128) &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidAdminMarker(data) {
+      return isBoundedStr(data.uid, 1, 128) &&
+             isBoundedStr(data.username, 2, 40) &&
+             isBoundedStr(data.grantedByUid, 1, 128) &&
+             data.createdAt is timestamp && data.createdAt <= request.time;
+    }
+
+    function isReservedUsername(username) {
+      return username == 'SHPV-001' || username == 'shpv-001' || username == 'Shpv-001';
+    }
+
+    function isValidLoginRequest(data) {
+      return isBoundedStr(data.requesterUid, 1, 128) &&
+             isBoundedStr(data.requesterEmail, 0, 120) &&
+             isBoundedStr(data.employeeName, 2, 80) &&
+             isBoundedStr(data.employeeId, 2, 40) &&
+             isBoundedStr(data.department, 2, 60) &&
+             isBoundedStr(data.designation, 2, 60) &&
+             isBoundedStr(data.mobileNumber, 7, 20) &&
+             isBoundedStr(data.username, 3, 40) &&
+             !isReservedUsername(data.username) &&
+             isBoundedStr(data.passwordHash, 16, 200) &&
+             isBoundedStr(data.passwordSalt, 8, 120) &&
+             data.requestedRole in ['ADMIN', 'EDITOR', 'VIEWER'] &&
+             isBoundedStr(data.reasonMessage, 1, 500) &&
+             data.status in ['PENDING', 'APPROVED', 'REJECTED'] &&
+             isBoundedStr(data.adminNote, 0, 300) &&
+             data.passwordResetRequested is bool &&
+             data.requestedAt is timestamp && data.requestedAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidManagedUser(data) {
+      return isBoundedStr(data.uid, 1, 128) &&
+             isBoundedStr(data.employeeName, 2, 80) &&
+             isBoundedStr(data.employeeId, 2, 40) &&
+             isBoundedStr(data.department, 2, 60) &&
+             isBoundedStr(data.designation, 2, 60) &&
+             isBoundedStr(data.mobileNumber, 7, 20) &&
+             isBoundedStr(data.username, 3, 40) &&
+             !isReservedUsername(data.username) &&
+             isBoundedStr(data.email, 0, 120) &&
+             isBoundedStr(data.passwordHash, 16, 200) &&
+             isBoundedStr(data.passwordSalt, 8, 120) &&
+             data.role in ['ADMIN', 'EDITOR', 'VIEWER'] &&
+             data.status in ['APPROVED', 'DISABLED', 'REJECTED'] &&
+             data.enabled is bool &&
+             data.masterAdmin == false &&
+             data.passwordResetRequested is bool &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidShiftPayloadFields(data) {
+      return isValidStationId(data.stationKey) &&
+             isOptStr(data.dateIso, 20) &&
+             data.shift in ['', 'A', 'B', 'C'] &&
+             isStringList(data.moduleInputsFlat, 40) &&
+             isStringList(data.ngInputsFlat, 40) &&
+             isStringList(data.targets, 5) &&
+             data.selectedPeriodIndex is int &&
+             data.selectedPeriodIndex >= 0 && data.selectedPeriodIndex <= 8 &&
+             isStringList(data.actualOverridesFlat, 45) &&
+             isStringList(data.hourDowntimeOverrides, 8) &&
+             isStringList(data.hourReasonsFlat, 40) &&
+             isStringList(data.shiftReasons, 5) &&
+             isOptStr(data.cellPrice, 20) &&
+             isOptStr(data.fReason, 1200) &&
+             isOptStr(data.fUnload, 120) &&
+             isOptStr(data.fNextStop, 250) &&
+             isOptStr(data.fDowntime, 120) &&
+             isOptStr(data.fBuffer, 120) &&
+             isOptStr(data.fBreak, 120) &&
+             isOptStr(data.fPpNo, 120) &&
+             isOptStr(data.fFgTotal, 120) &&
+             isOptStr(data.fCuring, 120) &&
+             isOptStr(data.savedAtIso, 60) &&
+             data.createdAt is timestamp && data.createdAt <= request.time &&
+             data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidStationLive(data) {
+      return isValidShiftPayloadFields(data) &&
+             isBoundedStr(data.updatedByUid, 1, 128) &&
+             isBoundedStr(data.updatedByName, 1, 80);
+    }
+
+    function isValidSavedShift(data) {
+      return isValidShiftPayloadFields(data) &&
+             isOptStr(data.dateDmy, 20) &&
+             isOptStr(data.tag, 40) &&
+             isBoundedStr(data.createdByUid, 1, 128) &&
+             isBoundedStr(data.createdByName, 1, 80) &&
+             isStringList(data.memberUids, 50);
+    }
+
+    function isValidProductionReport(data) {
+      return isValidShiftPayloadFields(data) &&
+             data.reportId is string &&
+             isBoundedStr(data.stationDisplayName, 1, 60) &&
+             isOptStr(data.machineSummary, 160) &&
+             isOptStr(data.dateDmy, 20) &&
+             data.totalOutput is int && data.totalOutput >= 0 &&
+             data.totalDowntimeMin is number && data.totalDowntimeMin >= -10000 && data.totalDowntimeMin <= 100000 &&
+             data.activeHoursCount is int && data.activeHoursCount >= 0 && data.activeHoursCount <= 8 &&
+             isBoundedStr(data.createdByUid, 1, 128) &&
+             isBoundedStr(data.createdByName, 1, 80) &&
+             isBoundedStr(data.createdByUsername, 1, 40) &&
+             isOptStr(data.createdAtIso, 60) &&
+             isBoundedStr(data.updatedByUid, 1, 128) &&
+             isBoundedStr(data.updatedByName, 1, 80) &&
+             isBoundedStr(data.updatedByUsername, 1, 40) &&
+             isOptStr(data.updatedAtIso, 60) &&
+             isStringList(data.editHistory, 40) &&
+             isStringList(data.memberUids, 50);
+    }
+
+    function isValidAuditLog(data) {
+      return isBoundedStr(data.action, 1, 60) &&
+             isBoundedStr(data.deletedByUid, 1, 128) &&
+             isBoundedStr(data.deletedByName, 1, 80) &&
+             isBoundedStr(data.deletedByUsername, 1, 40) &&
+             isBoundedStr(data.deletedAtIso, 0, 60) &&
+             data.deletedAt is timestamp && data.deletedAt <= request.time &&
+             isBoundedStr(data.deletedRecord, 1, 500) &&
+             isBoundedStr(data.reason, 0, 300) &&
+             data.recordCount is int && data.recordCount >= 0 && data.recordCount <= 10000 &&
+             isStringList(data.adminUids, 20);
+    }
+
+    // --- 1. APP CONFIG (Master Admin + Global Plant Settings + Member Directory) ---
+    match /app_config/{configId} {
+      allow list: if false;
+
+      allow get: if isValidId(configId) && (
+        (configId == 'master_admin' && (
+          isVerifiedBootstrapAdmin() ||
+          (isSignedIn() && resource != null && existing().ownerUid == request.auth.uid)
+        )) ||
+        (configId == 'global_settings' && (isMasterAdminAccount() || isApprovedMember())) ||
+        (configId == 'member_directory' && (isMasterAdminAccount() || isApprovedMember()))
+      );
+
+      allow create: if isSignedIn() && isValidId(configId) && (
+        (configId == 'master_admin' &&
+         isVerifiedBootstrapAdmin() &&
+         incoming().ownerUid == request.auth.uid &&
+         incoming().keys().hasAll(['userId', 'passwordHash', 'passwordSalt', 'ownerUid', 'ownerEmail', 'claimedAt', 'updatedAt']) &&
+         incoming().keys().hasOnly(['userId', 'passwordHash', 'passwordSalt', 'ownerUid', 'ownerEmail', 'claimedAt', 'updatedAt']) &&
+         isValidMasterAdminConfig(incoming())) ||
+        (configId == 'global_settings' &&
+         isAdminUser() &&
+         incoming().updatedByUid == request.auth.uid &&
+         incoming().keys().hasAll(['plantName', 'defaultCellPrice', 'allowSampleLoader', 'stationTargets', 'updatedByUid', 'updatedAt']) &&
+         incoming().keys().hasOnly(['plantName', 'defaultCellPrice', 'allowSampleLoader', 'stationTargets', 'updatedByUid', 'updatedAt']) &&
+         isValidGlobalSettings(incoming())) ||
+        (configId == 'member_directory' &&
+         isAdminUser() &&
+         incoming().updatedByUid == request.auth.uid &&
+         incoming().keys().hasAll(['memberUids', 'adminUids', 'updatedByUid', 'updatedAt']) &&
+         incoming().keys().hasOnly(['memberUids', 'adminUids', 'updatedByUid', 'updatedAt']) &&
+         isValidMemberDirectory(incoming()))
+      );
+
+      allow update: if isSignedIn() && isValidId(configId) && (
+        (configId == 'master_admin' &&
+         isMasterAdminAccount() &&
+         isValidMasterAdminConfig(incoming()) &&
+         incoming().userId == existing().userId &&
+         incoming().ownerUid == existing().ownerUid &&
+         incoming().ownerEmail == existing().ownerEmail &&
+         incoming().claimedAt == existing().claimedAt &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['passwordHash', 'passwordSalt', 'updatedAt'])) ||
+        (configId == 'global_settings' &&
+         isAdminUser() &&
+         isValidGlobalSettings(incoming()) &&
+         incoming().updatedByUid == request.auth.uid &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['plantName', 'defaultCellPrice', 'allowSampleLoader', 'stationTargets', 'updatedByUid', 'updatedAt'])) ||
+        (configId == 'member_directory' &&
+         isAdminUser() &&
+         isValidMemberDirectory(incoming()) &&
+         incoming().updatedByUid == request.auth.uid &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'adminUids', 'updatedByUid', 'updatedAt']))
+      );
+
+      allow delete: if false;
+    }
+
+    // --- 2. ADMIN MARKER REGISTRY ---
+    match /admins/{userId} {
+      allow list: if false;
+      allow get: if isValidId(userId) && (isMasterAdminAccount() || (isSignedIn() && request.auth.uid == userId));
+
+      allow create: if isValidId(userId) &&
+                       isMasterAdminAccount() &&
+                       incoming().uid == userId &&
+                       incoming().grantedByUid == request.auth.uid &&
+                       incoming().keys().hasAll(['uid', 'username', 'grantedByUid', 'createdAt']) &&
+                       incoming().keys().hasOnly(['uid', 'username', 'grantedByUid', 'createdAt']) &&
+                       isValidAdminMarker(incoming());
+
+      allow update: if isValidId(userId) &&
+                       isMasterAdminAccount() &&
+                       isValidAdminMarker(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['username', 'grantedByUid']);
+
+      allow delete: if isValidId(userId) && isMasterAdminAccount() && userId != request.auth.uid;
+    }
+
+    // --- 3. LOGIN REQUESTS (PII Isolated: Requester + Master Admin only) ---
+    match /login_requests/{requestId} {
+      allow get: if isValidId(requestId) && isSignedIn() && (
+        request.auth.uid == requestId || isMasterAdminAccount()
+      );
+
+      // Zero get()/exists() inside allow list: Bootstrap Master Admin via verified token, or user querying own requesterUid
+      allow list: if isSignedIn() && (
+        isVerifiedBootstrapAdmin() ||
+        resource.data.requesterUid == request.auth.uid
+      );
+
+      allow create: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       requestId == request.auth.uid &&
+                       incoming().requesterUid == request.auth.uid &&
+                       incoming().status == 'PENDING' &&
+                       incoming().passwordResetRequested == false &&
+                       incoming().keys().hasAll([
+                         'requesterUid', 'requesterEmail', 'employeeName', 'employeeId',
+                         'department', 'designation', 'mobileNumber', 'username',
+                         'passwordHash', 'passwordSalt', 'requestedRole', 'reasonMessage',
+                         'status', 'adminNote', 'passwordResetRequested', 'requestedAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'requesterUid', 'requesterEmail', 'employeeName', 'employeeId',
+                         'department', 'designation', 'mobileNumber', 'username',
+                         'passwordHash', 'passwordSalt', 'requestedRole', 'reasonMessage',
+                         'status', 'adminNote', 'passwordResetRequested', 'requestedAt', 'updatedAt'
+                       ]) &&
+                       isValidLoginRequest(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(requestId) &&
+                       isValidLoginRequest(incoming()) &&
+                       incoming().requesterUid == existing().requesterUid &&
+                       incoming().requestedAt == existing().requestedAt && (
+        (isMasterAdminAccount() &&
+         incoming().diff(existing()).affectedKeys().hasOnly([
+           'employeeName', 'employeeId', 'department', 'designation', 'mobileNumber',
+           'username', 'passwordHash', 'passwordSalt', 'requestedRole', 'reasonMessage',
+           'status', 'adminNote', 'passwordResetRequested', 'updatedAt'
+         ])) ||
+        (request.auth.uid == requestId &&
+         existing().status in ['PENDING', 'REJECTED'] &&
+         incoming().status == 'PENDING' &&
+         incoming().diff(existing()).affectedKeys().hasOnly([
+           'employeeName', 'employeeId', 'department', 'designation', 'mobileNumber',
+           'username', 'passwordHash', 'passwordSalt', 'requestedRole', 'reasonMessage',
+           'status', 'passwordResetRequested', 'updatedAt'
+         ])) ||
+        (request.auth.uid == requestId &&
+         existing().status == 'APPROVED' &&
+         incoming().status == existing().status &&
+         incoming().passwordResetRequested == true &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['passwordResetRequested', 'updatedAt']))
+      );
+
+      allow delete: if isValidId(requestId) && isMasterAdminAccount();
+    }
+
+    // --- 4. MANAGED USERS (PII Isolated: Owner + Master Admin only) ---
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (
+        request.auth.uid == userId || isMasterAdminAccount()
+      );
+
+      // Zero get()/exists() inside allow list
+      allow list: if isSignedIn() && (
+        isVerifiedBootstrapAdmin() ||
+        resource.data.uid == request.auth.uid
+      );
+
+      // Only Master Admin can approve/provision user accounts
+      allow create: if isValidId(userId) &&
+                       isMasterAdminAccount() &&
+                       incoming().uid == userId &&
+                       incoming().masterAdmin == false &&
+                       incoming().keys().hasAll([
+                         'uid', 'employeeName', 'employeeId', 'department', 'designation',
+                         'mobileNumber', 'username', 'email', 'passwordHash', 'passwordSalt',
+                         'role', 'status', 'enabled', 'masterAdmin', 'passwordResetRequested',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'uid', 'employeeName', 'employeeId', 'department', 'designation',
+                         'mobileNumber', 'username', 'email', 'passwordHash', 'passwordSalt',
+                         'role', 'status', 'enabled', 'masterAdmin', 'passwordResetRequested',
+                         'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidManagedUser(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       isValidManagedUser(incoming()) &&
+                       incoming().uid == existing().uid &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().masterAdmin == false && (
+        (isMasterAdminAccount() &&
+         incoming().diff(existing()).affectedKeys().hasOnly([
+           'employeeName', 'employeeId', 'department', 'designation', 'mobileNumber',
+           'username', 'email', 'passwordHash', 'passwordSalt', 'role', 'status',
+           'enabled', 'passwordResetRequested', 'updatedAt'
+         ])) ||
+        (request.auth.uid == userId &&
+         existing().status == 'APPROVED' &&
+         existing().enabled == true &&
+         incoming().passwordResetRequested == true &&
+         incoming().diff(existing()).affectedKeys().hasOnly(['passwordResetRequested', 'updatedAt']))
+      );
+
+      allow delete: if isValidId(userId) && isMasterAdminAccount() && existing().masterAdmin == false;
+    }
+
+    // --- 5. STATION LIVE STATE (7 fixed stations; get-only by approved members, write by Editors+) ---
+    match /station_live/{stationId} {
+      allow list: if false;
+
+      allow get: if isValidStationId(stationId) && (isMasterAdminAccount() || isApprovedMember());
+
+      allow create: if isValidStationId(stationId) &&
+                       isEditorOrAbove() &&
+                       incoming().stationKey == stationId &&
+                       incoming().updatedByUid == request.auth.uid &&
+                       incoming().keys().hasAll([
+                         'stationKey', 'dateIso', 'shift', 'moduleInputsFlat', 'ngInputsFlat',
+                         'targets', 'selectedPeriodIndex', 'actualOverridesFlat', 'hourDowntimeOverrides',
+                         'hourReasonsFlat', 'shiftReasons', 'cellPrice', 'fReason', 'fUnload',
+                         'fNextStop', 'fDowntime', 'fBuffer', 'fBreak', 'fPpNo', 'fFgTotal',
+                         'fCuring', 'savedAtIso', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'stationKey', 'dateIso', 'shift', 'moduleInputsFlat', 'ngInputsFlat',
+                         'targets', 'selectedPeriodIndex', 'actualOverridesFlat', 'hourDowntimeOverrides',
+                         'hourReasonsFlat', 'shiftReasons', 'cellPrice', 'fReason', 'fUnload',
+                         'fNextStop', 'fDowntime', 'fBuffer', 'fBreak', 'fPpNo', 'fFgTotal',
+                         'fCuring', 'savedAtIso', 'updatedByUid', 'updatedByName', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidStationLive(incoming());
+
+      allow update: if isValidStationId(stationId) &&
+                       isEditorOrAbove() &&
+                       isValidStationLive(incoming()) &&
+                       incoming().stationKey == existing().stationKey &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedByUid == request.auth.uid &&
+                       incoming().diff(existing()).affectedKeys().hasOnly([
+                         'dateIso', 'shift', 'moduleInputsFlat', 'ngInputsFlat', 'targets',
+                         'selectedPeriodIndex', 'actualOverridesFlat', 'hourDowntimeOverrides',
+                         'hourReasonsFlat', 'shiftReasons', 'cellPrice', 'fReason', 'fUnload',
+                         'fNextStop', 'fDowntime', 'fBuffer', 'fBreak', 'fPpNo', 'fFgTotal',
+                         'fCuring', 'savedAtIso', 'updatedByUid', 'updatedByName', 'updatedAt'
+                       ]);
+
+      allow delete: if isValidStationId(stationId) && isAdminUser();
+    }
+
+    // --- 6. SAVED SHIFTS ARCHIVE ---
+    match /saved_shifts/{shiftId} {
+      allow get: if isValidId(shiftId) && (
+        isMasterAdminAccount() ||
+        (isApprovedMember() && (
+          existing().createdByUid == request.auth.uid ||
+          (existing().memberUids is list && request.auth.uid in existing().memberUids)
+        ))
+      );
+
+      // Zero get()/exists() inside allow list: Master Admin via verified email token, or scoped memberUids query
+      allow list: if isSignedIn() && (
+        isVerifiedBootstrapAdmin() ||
+        request.auth.uid in resource.data.memberUids
+      );
+
+      allow create: if isValidId(shiftId) &&
+                       isEditorOrAbove() &&
+                       incoming().createdByUid == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().keys().hasAll([
+                         'stationKey', 'dateDmy', 'dateIso', 'shift', 'tag', 'savedAtIso',
+                         'moduleInputsFlat', 'ngInputsFlat', 'targets', 'selectedPeriodIndex',
+                         'actualOverridesFlat', 'hourDowntimeOverrides', 'hourReasonsFlat',
+                         'shiftReasons', 'cellPrice', 'fReason', 'fUnload', 'fNextStop',
+                         'fDowntime', 'fBuffer', 'fBreak', 'fPpNo', 'fFgTotal', 'fCuring',
+                         'createdByUid', 'createdByName', 'memberUids', 'createdAt', 'updatedAt'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'stationKey', 'dateDmy', 'dateIso', 'shift', 'tag', 'savedAtIso',
+                         'moduleInputsFlat', 'ngInputsFlat', 'targets', 'selectedPeriodIndex',
+                         'actualOverridesFlat', 'hourDowntimeOverrides', 'hourReasonsFlat',
+                         'shiftReasons', 'cellPrice', 'fReason', 'fUnload', 'fNextStop',
+                         'fDowntime', 'fBuffer', 'fBreak', 'fPpNo', 'fFgTotal', 'fCuring',
+                         'createdByUid', 'createdByName', 'memberUids', 'createdAt', 'updatedAt'
+                       ]) &&
+                       isValidSavedShift(incoming());
+
+      allow update: if isValidId(shiftId) &&
+                       isValidSavedShift(incoming()) &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdAt == existing().createdAt && (
+        (isMasterAdminAccount() &&
+         incoming().diff(existing()).affectedKeys().hasOnly([
+           'stationKey', 'dateDmy', 'dateIso', 'shift', 'tag', 'savedAtIso',
+           'moduleInputsFlat', 'ngInputsFlat', 'targets', 'selectedPeriodIndex',
+           'actualOverridesFlat', 'hourDowntimeOverrides', 'hourReasonsFlat',
+           'shiftReasons', 'cellPrice', 'fReason', 'fUnload', 'fNextStop',
+           'fDowntime', 'fBuffer', 'fBreak', 'fPpNo', 'fFgTotal', 'fCuring',
+           'memberUids', 'updatedAt'
+         ])) ||
+        (isEditorOrAbove() &&
+         existing().createdByUid == request.auth.uid &&
+         incoming().diff(existing()).affectedKeys().hasOnly([
+           'stationKey', 'dateDmy', 'dateIso', 'shift', 'tag', 'savedAtIso',
+           'moduleInputsFlat', 'ngInputsFlat', 'targets', 'selectedPeriodIndex',
+           'actualOverridesFlat', 'hourDowntimeOverrides', 'hourReasonsFlat',
+           'shiftReasons', 'cellPrice', 'fReason', 'fUnload', 'fNextStop',
+           'fDowntime', 'fBuffer', 'fBreak', 'fPpNo', 'fFgTotal', 'fCuring',
+           'updatedAt'
+         ]))
+      );
+
+      allow delete: if isValidId(shiftId) && isAdminUser();
+    }
+
+    // --- 7. CENTRAL PRODUCTION REPORTS (Single Source of Truth; Admin-only manual deletion) ---
+    match /production_reports/{reportId} {
+      allow get: if isValidId(reportId) && (
+        isMasterAdminAccount() ||
+        (isApprovedMember() && (
+          existing().createdByUid == request.auth.uid ||
+          (existing().memberUids is list && request.auth.uid in existing().memberUids)
+        ))
+      );
+
+      // Zero get()/exists() inside allow list: Bootstrap Master Admin or scoped memberUids query
+      allow list: if isSignedIn() && (
+        isVerifiedBootstrapAdmin() ||
+        request.auth.uid in resource.data.memberUids
+      );
+
+      allow create: if isValidId(reportId) &&
+                       isEditorOrAbove() &&
+                       incoming().keys().size() == 41 &&
+                       incoming().reportId == reportId &&
+                       incoming().createdByUid == request.auth.uid &&
+                       incoming().updatedByUid == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids &&
+                       isValidProductionReport(incoming());
+
+      allow update: if isValidId(reportId) &&
+                       isEditorOrAbove() &&
+                       incoming().keys().size() == 41 &&
+                       isValidProductionReport(incoming()) &&
+                       incoming().reportId == existing().reportId &&
+                       incoming().stationKey == existing().stationKey &&
+                       incoming().dateIso == existing().dateIso &&
+                       incoming().shift == existing().shift &&
+                       incoming().createdByUid == existing().createdByUid &&
+                       incoming().createdByName == existing().createdByName &&
+                       incoming().createdByUsername == existing().createdByUsername &&
+                       incoming().createdAtIso == existing().createdAtIso &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().updatedByUid == request.auth.uid;
+
+      allow delete: if isValidId(reportId) && isAdminUser();
+    }
+
+    // --- 8. ADMIN DELETION AUDIT LOGS (Immutable, Admin create/read only) ---
+    match /audit_logs/{logId} {
+      allow get: if isValidId(logId) && isAdminUser();
+
+      // Zero get()/exists() inside allow list
+      allow list: if isSignedIn() && (
+        isVerifiedBootstrapAdmin() ||
+        request.auth.uid in resource.data.adminUids
+      );
+
+      allow create: if isValidId(logId) &&
+                       isAdminUser() &&
+                       incoming().deletedByUid == request.auth.uid &&
+                       request.auth.uid in incoming().adminUids &&
+                       incoming().keys().hasAll([
+                         'action', 'deletedByUid', 'deletedByName', 'deletedByUsername',
+                         'deletedAtIso', 'deletedAt', 'deletedRecord', 'reason', 'recordCount', 'adminUids'
+                       ]) &&
+                       incoming().keys().hasOnly([
+                         'action', 'deletedByUid', 'deletedByName', 'deletedByUsername',
+                         'deletedAtIso', 'deletedAt', 'deletedRecord', 'reason', 'recordCount', 'adminUids'
+                       ]) &&
+                       isValidAuditLog(incoming());
+
+      allow update, delete: if false;
+    }
+  }
+}
